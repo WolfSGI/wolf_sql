@@ -6,6 +6,7 @@ from sqlmodel.main import default_registry
 from webtest.app import TestRequest as EnvironBuilder
 from wolf.app import Application
 from wolf.app.response import Response
+from wolf.app.services.post import Mailman, PostOffice
 from wolf_sql import SQLDatabase
 from sqlalchemy.orm import registry
 from sqlalchemy.exc import OperationalError
@@ -120,3 +121,60 @@ def test_request(tmp_path, error, status, saved):
     assert start_response.call_args.args[0] == status
     with db.sqlsession() as session:
         assert len(session.exec(select(Hero)).all()) == saved
+
+
+def test_request_commit_failure(tmp_path):
+    """The client is told when what it sent could not be saved."""
+    def view(request):
+        # The same primary key, twice.
+        request.get(Session).add_all([
+            Hero(id=1, name="Deadpond", secret_name="Dive Wilson"),
+            Hero(id=1, name="Spider-Boy", secret_name="Pedro Parqueador"),
+        ])
+        return Response(200)
+
+    app = Application(resolver=Mock(resolve=view))
+    db = SQLDatabase(f"sqlite:///{tmp_path / 'database.db'}")
+    app.use(db)
+    db.initialize()
+
+    start_response = Mock()
+    app(EnvironBuilder.blank("/").environ, start_response)
+    assert start_response.call_args.args[0] == "500 Internal Server Error"
+    with db.sqlsession() as session:
+        assert session.exec(select(Hero)).all() == []
+
+
+@pytest.mark.parametrize("services", [(Session, Mailman), (Mailman, Session)])
+@pytest.mark.parametrize("ids, status, sent", [
+    ((1, 2), "200 OK", 1),
+    ((1, 1), "500 Internal Server Error", 0),
+])
+def test_mails_are_sent_after_the_commit(
+        tmp_path, services, ids, status, sent):
+    """Whatever the order in which the view requests the services."""
+    def view(request):
+        for service in services:
+            request.get(service)
+        request.get(Session).add_all([
+            Hero(id=id, name="Deadpond", secret_name="Dive Wilson")
+            for id in ids
+        ])
+        request.get(Mailman).post(
+            origin="test@test.com",
+            targets=["toto@test.com"],
+            subject="Welcome",
+            text="Your heroes are saved."
+        )
+        return Response(200)
+
+    app = Application(resolver=Mock(resolve=view))
+    db = SQLDatabase(f"sqlite:///{tmp_path / 'database.db'}")
+    office = PostOffice(tmp_path / "mail")
+    app.use(db, office)
+    db.initialize()
+
+    start_response = Mock()
+    app(EnvironBuilder.blank("/").environ, start_response)
+    assert start_response.call_args.args[0] == status
+    assert len(office.mailbox) == sent

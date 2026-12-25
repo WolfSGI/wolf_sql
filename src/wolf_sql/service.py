@@ -6,6 +6,7 @@ from orjson import loads, dumps
 from sqlmodel import Session, SQLModel, create_engine
 from sqlmodel.main import default_registry
 from wolf.app import Application
+from wolf.app.container import Phase, closing
 from wolf.app.pluggability import Installable
 from sqlalchemy.orm import registry
 from sqlalchemy.engine import Engine
@@ -51,7 +52,7 @@ class SQLDatabase(Installable, Collection[registry]):
             Session, self.sqlsession, suppress_context_exit=False)
         app.events.lifecycle.on_init.connect(self.initialize)
 
-    def initialize(self, _, *, config: dict | None = None):
+    def initialize(self, _=None, *, config: dict | None = None):
         if self._initialized:
             logger.error('Database is already initialized.')
             raise RuntimeError('Database is already initialized.')
@@ -63,6 +64,7 @@ class SQLDatabase(Installable, Collection[registry]):
             self._initialized = True
         return self
 
+    @closing(Phase.COMMIT)
     @contextmanager
     def sqlsession(self) -> Iterator[Session]:
         with Session(self.engine) as session:
