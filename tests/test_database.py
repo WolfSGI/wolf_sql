@@ -9,7 +9,7 @@ from wolf.app.response import Response
 from wolf.app.services.post import Mailman, PostOffice
 from wolf_sql import SQLDatabase
 from sqlalchemy.orm import registry
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import InvalidRequestError, OperationalError
 
 
 other_registry = registry()
@@ -180,3 +180,65 @@ def test_mails_are_sent_after_the_commit(
     app(EnvironBuilder.blank("/").environ, start_response)
     assert start_response.call_args.args[0] == status
     assert len(office.mailbox) == sent
+
+
+@pytest.fixture
+def stream(tmp_path):
+    """Give a function that sends the blocks made by a view as a response."""
+    db = SQLDatabase(f"sqlite:///{tmp_path / 'database.db'}")
+    db.initialize()
+    with db.sqlsession() as session:
+        session.add_all([
+            Hero(name="Deadpond", secret_name="Dive Wilson"),
+            Hero(name="Spider-Boy", secret_name="Pedro Parqueador"),
+        ])
+
+    def send(blocks):
+        app = Application(resolver=Mock(
+            resolve=lambda request: Response(200, blocks(request))))
+        app.use(db)
+        return app(EnvironBuilder.blank("/").environ, Mock()), db.engine.pool
+
+    return send
+
+
+def test_stream_with_its_own_session(stream):
+    """The example of `wolf.app.container`."""
+    def export(request):
+        services = request.services.registry
+
+        def rows():
+            with request.open(services):
+                for hero in request.get(Session).exec(select(Hero)):
+                    yield f"{hero.name}\n".encode()
+
+        return rows()
+
+    result, pool = stream(export)
+    assert b"".join(result) == b"Deadpond\nSpider-Boy\n"
+    result.close()
+    assert pool.checkedout() == 0
+
+    # The client leaves after the first block.
+    result, pool = stream(export)
+    blocks = iter(result)
+    assert next(blocks) == b"Deadpond\n"
+    assert pool.checkedout() == 1
+    result.close()
+    assert pool.checkedout() == 0
+
+
+def test_stream_with_the_session_of_the_view(stream):
+    def export(request):
+        session = request.get(Session)
+
+        def rows():
+            for hero in session.exec(select(Hero)):
+                yield hero.name.encode()
+
+        return rows()
+
+    result, pool = stream(export)
+    with pytest.raises(InvalidRequestError):
+        next(iter(result))
+    assert pool.checkedout() == 0

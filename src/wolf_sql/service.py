@@ -64,7 +64,9 @@ class SQLDatabase(Installable, Collection[registry]):
     @closing(Phase.COMMIT)
     @contextmanager
     def sqlsession(self) -> Iterator[Session]:
-        with Session(self.engine) as session:
+        # Closed for good: SQLAlchemy would otherwise open it again if a stream
+        # uses it after the request, and nothing would give its connection back.
+        with Session(self.engine, close_resets_only=False) as session:
             try:
                 yield session
             except Exception:
