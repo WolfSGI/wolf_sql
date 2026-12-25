@@ -41,6 +41,21 @@ def test_database_init():
     assert tuple(db) == (default_registry,)
 
 
+def test_database_init_after_a_failure(tmp_path):
+    folder = tmp_path / "missing"
+    db = SQLDatabase(f"sqlite:///{folder / 'database.db'}")
+    with pytest.raises(OperationalError):
+        db.initialize()
+
+    folder.mkdir()
+    assert db.initialize() is db
+    with db.sqlsession() as session:
+        assert session.exec(select(Hero)).all() == []
+
+    with pytest.raises(RuntimeError, match="already initialized"):
+        db.initialize()
+
+
 def test_database_init_other_registries():
     db = SQLDatabase(url="sqlite://", registries=(other_registry,))
     assert Hero._sa_registry not in db

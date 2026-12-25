@@ -53,12 +53,11 @@ class SQLDatabase(Installable, Collection[registry]):
         if self._initialized:
             logger.error('Database is already initialized.')
             raise RuntimeError('Database is already initialized.')
-        try:
-            for registry in self:
-                registry.metadata.create_all(self.engine)
-        finally:
-            logger.info(f'Database {self} has been initialized.')
-            self._initialized = True
+        for registry in self:
+            registry.metadata.create_all(self.engine)
+        # Not after a failure: it can then be tried again.
+        self._initialized = True
+        logger.info(f'Database {self} has been initialized.')
         return self
 
     @closing(Phase.COMMIT)
