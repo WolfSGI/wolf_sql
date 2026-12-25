@@ -3,7 +3,7 @@ from collections.abc import Iterator, Collection
 
 import structlog
 from orjson import loads, dumps
-from sqlmodel import Session, SQLModel, create_engine
+from sqlmodel import Session, create_engine
 from sqlmodel.main import default_registry
 from wolf.app import Application
 from wolf.app.container import Phase, closing
@@ -36,8 +36,8 @@ class SQLDatabase(Installable, Collection[registry]):
         self._initialized = False
         self._registries = frozenset(registries)
 
-    def __contains__(self, model: type[SQLModel]):
-        return model in self._registries
+    def __contains__(self, item: object) -> bool:
+        return item in self._registries
 
     def __iter__(self):
         return iter(self._registries)
