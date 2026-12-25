@@ -98,18 +98,20 @@ def test_context_manager_wrong_registry():
     other_registry.metadata.drop_all(bind=db.engine)
 
 
-@pytest.mark.parametrize("error, status, saved", [
+@pytest.mark.parametrize("result, status, saved", [
     (None, "200 OK", 1),
     (RuntimeError("A mistake."), "500 Internal Server Error", 0),
     (HTTPError(400), "400 Bad Request", 0),
+    # This is an answer: what the view did before is saved.
+    (Response(400), "400 Bad Request", 1),
 ])
-def test_request(tmp_path, error, status, saved):
+def test_request(tmp_path, result, status, saved):
     def view(request):
         request.get(Session).add(
             Hero(name="Deadpond", secret_name="Dive Wilson"))
-        if error is not None:
-            raise error
-        return Response(200)
+        if isinstance(result, Exception):
+            raise result
+        return result or Response(200)
 
     app = Application(resolver=Mock(resolve=view))
     db = SQLDatabase(f"sqlite:///{tmp_path / 'database.db'}")

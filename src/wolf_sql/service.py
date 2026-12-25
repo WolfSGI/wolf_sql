@@ -46,10 +46,7 @@ class SQLDatabase(Installable, Collection[registry]):
         return len(self._registries)
 
     def install(self, app: Application):
-        # svcs hides the errors from the services by default: without the
-        # flag, the session would be committed even though the request failed.
-        app.services.register_factory(
-            Session, self.sqlsession, suppress_context_exit=False)
+        app.services.register_factory(Session, self.sqlsession)
         app.events.lifecycle.on_init.connect(self.initialize)
 
     def initialize(self, _=None, *, config: dict | None = None):
