@@ -223,7 +223,7 @@ def test_stream_with_its_own_session(stream):
         services = request.services.registry
 
         def rows():
-            with request.open(services):
+            with request.bind(services):
                 for hero in request.get(Session).exec(select(Hero)):
                     yield f"{hero.name}\n".encode()
 
