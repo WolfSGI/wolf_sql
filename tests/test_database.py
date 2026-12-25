@@ -1,6 +1,11 @@
 import pytest
-from sqlmodel import Field, SQLModel, select
+from unittest.mock import Mock
+from kettu.exceptions import HTTPError
+from sqlmodel import Field, Session, SQLModel, select
 from sqlmodel.main import default_registry
+from webtest.app import TestRequest as EnvironBuilder
+from wolf.app import Application
+from wolf.app.response import Response
 from wolf_sql import SQLDatabase
 from sqlalchemy.orm import registry
 from sqlalchemy.exc import OperationalError
@@ -90,3 +95,28 @@ def test_context_manager_wrong_registry():
             session.add(hero)
 
     other_registry.metadata.drop_all(bind=db.engine)
+
+
+@pytest.mark.parametrize("error, status, saved", [
+    (None, "200 OK", 1),
+    (RuntimeError("A mistake."), "500 Internal Server Error", 0),
+    (HTTPError(400), "400 Bad Request", 0),
+])
+def test_request(tmp_path, error, status, saved):
+    def view(request):
+        request.get(Session).add(
+            Hero(name="Deadpond", secret_name="Dive Wilson"))
+        if error is not None:
+            raise error
+        return Response(200)
+
+    app = Application(resolver=Mock(resolve=view))
+    db = SQLDatabase(f"sqlite:///{tmp_path / 'database.db'}")
+    app.use(db)
+    db.initialize(app)
+
+    start_response = Mock()
+    app(EnvironBuilder.blank("/").environ, start_response)
+    assert start_response.call_args.args[0] == status
+    with db.sqlsession() as session:
+        assert len(session.exec(select(Hero)).all()) == saved

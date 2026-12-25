@@ -15,6 +15,7 @@ dependencies = [
   "sqlmodel",
   "orjson",
   "structlog",
+  "svcs >= 26.1",
 ]
 
 [project.optional-dependencies]
