@@ -63,6 +63,7 @@ class SQLDatabase(Installable, Collection[registry]):
     @closing(Phase.COMMIT)
     @contextmanager
     def sqlsession(self) -> Iterator[Session]:
+        """The SQL session of a request, committed if nothing has failed."""
         # Closed for good: SQLAlchemy would otherwise open it again if a stream
         # uses it after the request, and nothing would give its connection back.
         with Session(self.engine, close_resets_only=False) as session:
